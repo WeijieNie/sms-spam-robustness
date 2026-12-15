@@ -17,6 +17,13 @@ Tool: Claude Code (desktop app), model Claude Opus 5.5.
 - Created the uv package layout (`src/spamrob`), added PyTorch, scikit-learn,
   pandas, matplotlib, gradio, pytest.
 - Wrote `config.py` and `data.py` (download, cleaning, de-duplication, stratified split).
+- The newer UCI download link returned a "502 Bad Gateway" HTML page instead of a
+  zip. The agent noticed this by testing the download before writing the code, and
+  made `download_data()` try the old archive URL first, fall back to the new one, and
+  check that the response really is a zip file.
+- It checked the data itself: 5,574 rows, 747 spam, but 414 exact duplicate messages.
+  It dropped them so that the same message cannot appear in both train and test, and
+  verified there is zero text overlap between the three splits.
 
 **What worked well:**
 - (fill in)
