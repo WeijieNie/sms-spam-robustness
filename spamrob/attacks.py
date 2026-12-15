@@ -184,20 +184,29 @@ def apply_attack(text: str, kind: str, rate: float, seed: int = 0) -> str:
     return ATTACKS[kind](text, rate, rng)
 
 
-def attack_spam(df: pd.DataFrame, kind: str, rate: float, seed: int = 0) -> pd.DataFrame:
-    """Return a copy of df where only the spam messages (label == 1) are attacked.
+def attack_messages(
+    df: pd.DataFrame, kind: str, rate: float, seed: int = 0, label: int = 1
+) -> pd.DataFrame:
+    """Return a copy of df where only the messages with the given label are attacked.
 
-    Ham is left unchanged because in practice only spammers try to evade the
-    filter. Each message gets its own seed (seed, row position), so results do
-    not depend on the order in which messages are processed.
+    Each message gets its own seed (seed, row position), so results do not
+    depend on the order in which messages are processed.
     """
     out = df.copy()
     texts = out["text"].tolist()
-    for i, (text, label) in enumerate(zip(texts, out["label"])):
-        if label == 1:
+    for i, (text, row_label) in enumerate(zip(texts, out["label"])):
+        if row_label == label:
             texts[i] = apply_attack(text, kind, rate, seed=seed * 100_003 + i)
     out["text"] = texts
     return out
+
+
+def attack_spam(df: pd.DataFrame, kind: str, rate: float, seed: int = 0) -> pd.DataFrame:
+    """Attack only the spam messages (label == 1).
+
+    Ham is left unchanged because in practice only spammers try to evade the filter.
+    """
+    return attack_messages(df, kind, rate, seed, label=1)
 
 
 def changed_fraction(original: str, attacked: str) -> float:

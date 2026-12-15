@@ -15,3 +15,8 @@ results/checkpoints/
 .DS_Store
 .ipynb_checkpoints/
 .gradio/
+
+# iCloud Drive conflict copies ("name 2.ext")
+* 2
+* 2.*
+.pytest_cache/
