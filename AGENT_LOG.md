@@ -118,6 +118,14 @@ parameter, plus unit tests.
   compared them with the real files, found they were stale copies, deleted them and
   added an ignore rule.
 
+- **Checks it ran at the end:** compared every number in the README with the result
+  files (and corrected two claims that were too strong), opened the demo in a browser
+  and clicked through it, and cloned the repository from GitHub into an empty folder
+  to confirm that install, tests, data download, training, figures and demo all work
+  from a clean checkout.
+- **Cost:** 147 training runs, about 2 hours of CPU time on an M3 laptop, plus about
+  40 minutes that were thrown away because of the vocabulary bug.
+
 **What worked well:**
 - (fill in)
 

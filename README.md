@@ -133,6 +133,7 @@ app.py              Gradio demo
 tests/              unit tests
 results/            runs/ (raw metrics), figures/, models/ (demo checkpoints), summary.md
 AGENT_LOG.md        how coding agents were used
+report/outline.md   outline and fact sheet for the written report
 REFERENCES.md       data source and prior work
 ```
 
