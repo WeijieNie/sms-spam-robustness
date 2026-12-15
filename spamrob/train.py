@@ -67,25 +67,25 @@ def parse_regime(regime: str) -> tuple[str, bool]:
     return regime, False
 
 
-def with_disguised_copies(df: pd.DataFrame, regime: str, copies: int, seed: int) -> pd.DataFrame:
-    """The clean data plus `copies` disguised versions of every spam message
-    (of every message for the "mixed_both" regime).
+def disguised_copies(df: pd.DataFrame, regime: str, copies: int, seed: int) -> pd.DataFrame:
+    """`copies` disguised versions of every spam message (of every message for
+    the "mixed_both" regime). Empty for the "none" regime.
 
     Used where augmentation cannot happen on the fly: to fit the scikit-learn
-    baselines, to build the vocabulary of the neural models, and to build the
-    validation set used for model selection.
+    baselines, to add disguised tokens to the vocabulary of the neural models,
+    and to build the validation set used for model selection.
     """
     kind, disguise_ham = parse_regime(regime)
-    if kind == "none":
-        return df
-    rng = random.Random(seed)
-    source = df if disguise_ham else df[df["label"] == 1]
-    extra = [
-        {"text": disguise(text, kind, rng), "label": label}
-        for _ in range(copies)
-        for text, label in zip(source["text"], source["label"])
-    ]
-    return pd.concat([df, pd.DataFrame(extra)], ignore_index=True)
+    rows = []
+    if kind != "none":
+        rng = random.Random(seed)
+        source = df if disguise_ham else df[df["label"] == 1]
+        rows = [
+            {"text": disguise(text, kind, rng), "label": label}
+            for _ in range(copies)
+            for text, label in zip(source["text"], source["label"])
+        ]
+    return pd.DataFrame(rows, columns=["text", "label"])
 
 
 def make_batches(texts: list[str], batch_size: int, rng: random.Random) -> list[list[int]]:
@@ -162,9 +162,23 @@ class TorchSpamModel:
 
 def train_baseline(name: str, train_df: pd.DataFrame, regime: str = "none",
                    seed: int = 0) -> SklearnSpamModel:
-    data = with_disguised_copies(train_df, regime, STATIC_COPIES, seed)
+    copies = disguised_copies(train_df, regime, STATIC_COPIES, seed)
+    data = pd.concat([train_df[["text", "label"]], copies], ignore_index=True)
+
+    # Weights keep the spam/ham balance exactly as in the clean data: a message
+    # that has disguised copies counts 0.5 itself and its copies share the other
+    # 0.5 (the same 50/50 mix the neural models see during training).
+    kind, disguise_ham = parse_regime(regime)
+    has_copies = (train_df["label"] == 1) | disguise_ham if kind != "none" else train_df["label"] < 0
+    weights = np.concatenate([
+        np.where(has_copies, 1 - AUGMENT_PROB, 1.0),
+        np.full(len(copies), AUGMENT_PROB / STATIC_COPIES),
+    ])
+
     pipeline = build_baseline(name)
-    pipeline.fit(data["text"].tolist(), data["label"].tolist())
+    classifier_step = pipeline.steps[-1][0]
+    pipeline.fit(data["text"].tolist(), data["label"].astype(int).tolist(),
+                 **{f"{classifier_step}__sample_weight": weights})
     return SklearnSpamModel(name, pipeline)
 
 
@@ -181,17 +195,18 @@ def train_neural(name: str, train_df: pd.DataFrame, val_df: pd.DataFrame,
     texts = train_df["text"].tolist()
     labels = train_df["label"].tolist()
 
-    # Vocabulary: built from what the model will see in training (clean text,
-    # plus disguised spam if we augment).
-    vocab_texts = with_disguised_copies(train_df, regime, STATIC_COPIES, seed)["text"]
-    encoder = TextEncoder.fit(level, vocab_texts.tolist())
+    # Vocabulary: the usual one from the clean text, plus tokens that only
+    # exist because of the disguise (e.g. "fr33") if we augment.
+    extra = disguised_copies(train_df, regime, STATIC_COPIES, seed)["text"].tolist()
+    encoder = TextEncoder.fit(level, texts, extra_texts=extra)
     net = build_model(name, encoder.vocab_size)
     model = TorchSpamModel(name, encoder, net)
 
     # Model selection: clean validation data, plus disguised validation
     # messages when training with augmentation.
-    val = with_disguised_copies(val_df, regime, 1, seed=10_000 + seed)
-    val_texts, val_labels = val["text"].tolist(), val["label"].to_numpy()
+    val = pd.concat([val_df[["text", "label"]],
+                     disguised_copies(val_df, regime, 1, seed=10_000 + seed)])
+    val_texts, val_labels = val["text"].tolist(), val["label"].to_numpy().astype(int)
 
     # Spam is only ~12% of the data, so its errors get a larger weight.
     n_spam = sum(labels)

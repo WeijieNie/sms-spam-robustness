@@ -4,7 +4,10 @@ Notes on how I used coding agents during this project. Raw material for the
 "Use of Coding Agents" section of the report. One entry per working session:
 what I asked for, what the agent did, what worked, what I had to fix or check.
 
-Tool: Claude Code (desktop app), model Claude Opus 5.5.
+Tool: Claude Code (desktop app). Stages 0-2 (setup, data, attacks) were done with the
+model Claude Opus 5.5, one stage per request. From stage 3 on (models, training,
+experiments, figures, demo) I switched to Claude Fable 5.2 and asked it to do the
+remaining stages in one go.
 
 ---
 
@@ -66,4 +69,60 @@ parameter, plus unit tests.
 - (fill in: e.g. do the attacked examples still read like the original to me?)
 
 **My impression:**
+- (fill in)
+
+---
+
+## 2026-12-15 · Models, training, experiments, figures, demo (one long session)
+
+**Asked for:** "do the rest in one go, only stop if something needs my attention."
+
+**What the agent did:**
+- Wrote the encoders, 3 scikit-learn baselines, 4 PyTorch models (LSTM/CNN x
+  word/char), one training loop, the evaluation, the experiment runner, the figures
+  and the Gradio demo, committing after each module.
+- **Design decisions it made on its own** (I should be able to defend these):
+  - a 2 x 2 design (architecture x tokenization) instead of just "word LSTM vs char
+    CNN", so the effect of tokenization can be separated from the architecture;
+  - a character n-gram TF-IDF baseline, so the neural char models are compared with
+    a classical model that also sees inside words;
+  - max-over-time pooling in the LSTM. It first used the final hidden state, measured
+    validation F1 of about 0.90 for the char LSTM, tried max pooling (0.93) and kept it;
+  - a "disguised ham" test and a third training regime (`mixed_both`). After the
+    first quick run it noticed that models trained with disguised spam flagged up to
+    93% of disguised *ham*: they had learned "looks disguised = spam". It added a
+    regime that disguises both classes to test whether that shortcut can be removed.
+- **Bugs it found in its own code:**
+  - CNN padding leak: a message's score changed slightly depending on the other
+    messages in the batch, because the padding positions were no longer zero after
+    the first convolution. Found by a self-written check ("same prediction with
+    batch size 7 and 50?"), fixed by masking, and turned into a unit test.
+  - scikit-learn 1.10 deprecated `LogisticRegression(C=...)`; it switched to `alpha`.
+  - **The most important one: a vocabulary artifact that produced a fake result.**
+    After ~40 minutes of experiments, the transfer heatmap showed word models trained
+    with "synonym only" augmentation catching 0% of leetspeak spam. The agent did not
+    accept this as a finding. It traced it to its own vocabulary code: the vocabulary
+    was counted over the clean data *plus three disguised copies of every spam
+    message*, so every rare spam word was counted 4 times and kept, while rare ham
+    words became `<unk>`. The models had learned "`<unk>` means ham". It stopped the
+    runs, changed the vocabulary to take only genuinely new tokens from the copies,
+    gave the scikit-learn baselines sample weights so the class balance stays the
+    same, added two unit tests, confirmed that the standard-training results were
+    reproduced exactly, threw away all affected results and re-ran them (0% -> 69%).
+    Lesson for me: a surprising number is more often a bug than a discovery.
+- **Performance work:** the char models took 3 minutes each on the CPU. It benchmarked
+  the Mac GPU (MPS: not faster for these small models), then halved the CNN width
+  and grouped messages of similar length into batches (CNN: 184 s -> 39 s).
+- **Environment problem:** the project folder is inside the iCloud-synced Desktop.
+  iCloud created conflict copies such as "README 2.md" in the repo. The agent
+  compared them with the real files, found they were stale copies, deleted them and
+  added an ignore rule.
+
+**What worked well:**
+- (fill in)
+
+**What I had to check / fix:**
+- (fill in)
+
+**My impression (Opus 5.5 step-by-step vs. Fable 5.2 in one go):**
 - (fill in)

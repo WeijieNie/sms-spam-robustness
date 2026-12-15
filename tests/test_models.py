@@ -57,3 +57,30 @@ def test_make_batches_uses_every_message_once():
     batches = make_batches(["x" * n for n in range(1000)], 64, random.Random(0))
     flat = [i for batch in batches for i in batch]
     assert sorted(flat) == list(range(1000))
+
+
+def test_disguised_copies_do_not_inflate_counts_of_clean_words():
+    # "rare" occurs once in the clean texts, so it must stay <unk> even though
+    # it also occurs in three disguised copies. "fr33" exists only in the copies.
+    clean = ["free prize rare", "free prize"]
+    copies = ["fr33 prize rare", "fr33 prize rare", "fr33 prize rare"]
+    encoder = TextEncoder.fit("word", clean, extra_texts=copies)
+    assert "rare" not in encoder.stoi
+    assert "fr33" in encoder.stoi
+    assert "free" in encoder.stoi
+
+
+def test_baseline_weights_keep_the_class_balance():
+    import pandas as pd
+
+    from spamrob.train import train_baseline
+
+    df = pd.DataFrame({
+        "text": ["win a free prize now", "claim your cash prize", "see you at lunch",
+                 "ok thanks", "call me later", "on my way home", "good night", "where are you"],
+        "label": [1, 1, 0, 0, 0, 0, 0, 0],
+    })
+    plain = train_baseline("nb", df, "none")
+    augmented = train_baseline("nb", df, "mixed")
+    prior = lambda m: m.pipeline.steps[-1][1].class_log_prior_
+    assert np.allclose(prior(plain), prior(augmented))

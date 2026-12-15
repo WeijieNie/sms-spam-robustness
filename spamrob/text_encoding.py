@@ -51,13 +51,29 @@ class TextEncoder:
         self.stoi = {token: i for i, token in enumerate(self.itos)}
 
     @classmethod
-    def fit(cls, level: str, texts: list[str]) -> "TextEncoder":
-        """Build the vocabulary from (training) texts."""
+    def fit(cls, level: str, texts: list[str],
+            extra_texts: list[str] | None = None) -> "TextEncoder":
+        """Build the vocabulary from the training texts.
+
+        `extra_texts` are disguised copies of training messages (used with
+        adversarial augmentation). Only tokens that do NOT occur in the clean
+        texts are taken from them. Counting the copies together with the
+        originals would be a mistake: every word of a copied message would be
+        counted several times, so rare words of the copied class (spam) would
+        all enter the vocabulary while rare ham words stay <unk>, and the
+        model would learn "<unk> means ham".
+        """
+        tokenize, min_freq = TOKENIZERS[level], MIN_FREQ[level]
         counts = Counter()
         for text in texts:
-            counts.update(TOKENIZERS[level](text))
-        tokens = sorted(t for t, c in counts.items() if c >= MIN_FREQ[level])
-        return cls(level, tokens)
+            counts.update(tokenize(text))
+        tokens = {t for t, c in counts.items() if c >= min_freq}
+        if extra_texts:
+            extra = Counter()
+            for text in extra_texts:
+                extra.update(tokenize(text))
+            tokens |= {t for t, c in extra.items() if c >= min_freq and t not in counts}
+        return cls(level, sorted(tokens))
 
     @property
     def vocab_size(self) -> int:
