@@ -23,7 +23,31 @@ Download the data and create the train/validation/test split:
 uv run python -m spamrob.data
 ```
 
+Print examples of the four obfuscation attacks on real spam messages:
+
+```bash
+uv run python -m spamrob.attacks
+```
+
+Run the unit tests:
+
+```bash
+uv run pytest
+```
+
 More commands (training, experiments, demo) will be added as the project develops.
+
+## Attacks
+
+Only spam messages are attacked (a real spammer has no reason to disguise ham).
+`rate` is the probability that each eligible letter or word is changed.
+
+| Attack | Example | Unit changed |
+|---|---|---|
+| leetspeak | `claim your prize` → `cl41m y0ur pr1z3` | letter |
+| spacing | `claim your prize` → `c l a i m your p-r-i-z-e` | word (3+ letters) |
+| homoglyph | `prize` → `prіzе` (Cyrillic і, е; looks identical) | letter |
+| synonym | `claim your prize` → `collect your reward` | spam word from a fixed list |
 
 ## Data
 
@@ -35,8 +59,8 @@ More commands (training, experiments, demo) will be added as the project develop
 ## Project layout
 
 ```
-src/spamrob/      library code (data, attacks, models, training, evaluation)
-scripts/          entry points for running experiments and making figures
+spamrob/          code (data, attacks, models, training, evaluation),
+                  run modules with `uv run python -m spamrob.<module>`
 tests/            unit tests (run with `uv run pytest`)
 results/          metrics and figures produced by the scripts
 AGENT_LOG.md      notes on how coding agents were used during development
