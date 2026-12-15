@@ -20,3 +20,4 @@ results/checkpoints/
 * 2
 * 2.*
 .pytest_cache/
+results/logs/

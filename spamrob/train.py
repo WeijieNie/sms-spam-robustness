@@ -5,16 +5,20 @@ small interface:
 
 so the evaluation code and the demo never need to know which kind it is.
 
-Two training regimes:
+Training regimes:
 
-- augment="none"  : standard training on the clean messages.
-- augment=<attack>: adversarial data augmentation. Spam messages are randomly
-  disguised with that attack during training ("mixed" = a random attack for
-  each message). The labels stay the same.
+- "none"       : standard training on the clean messages.
+- "<attack>"   : adversarial data augmentation. Spam messages are randomly
+                 disguised with that attack during training ("mixed" = a
+                 random attack for each message). The labels stay the same.
+- "mixed_both" : like "mixed", but ham messages are disguised too. With
+                 spam-only augmentation a model can learn the shortcut
+                 "looks disguised = spam"; here that shortcut does not work,
+                 so the model has to recognise the content.
 
 Quick check from the command line:
 
-    uv run python -m spamrob.train char_cnn --augment mixed
+    uv run python -m spamrob.train char_cnn --regime mixed
 """
 
 import argparse
@@ -28,12 +32,13 @@ import torch
 from sklearn.metrics import f1_score
 from torch import nn
 
-from spamrob.attacks import apply_attack
+from spamrob.attacks import ATTACKS, apply_attack
 from spamrob.models.baselines import BASELINE_MODELS, build_baseline
 from spamrob.models.neural import NEURAL_MODELS, build_model, count_parameters
 from spamrob.text_encoding import TextEncoder
 
 ALL_MODELS = BASELINE_MODELS + list(NEURAL_MODELS)
+REGIMES = ["none", "mixed", "mixed_both"] + list(ATTACKS)
 
 BATCH_SIZE = 64
 LEARNING_RATE = 2e-3
@@ -55,21 +60,30 @@ def disguise(text: str, kind: str, rng: random.Random) -> str:
     return apply_attack(text, kind, rate, seed=rng.randrange(2**31))
 
 
-def with_disguised_copies(df: pd.DataFrame, kind: str, copies: int, seed: int) -> pd.DataFrame:
-    """The clean data plus `copies` disguised versions of every spam message.
+def parse_regime(regime: str) -> tuple[str, bool]:
+    """Regime name -> (attack kind, whether ham is disguised too)."""
+    if regime == "mixed_both":
+        return "mixed", True
+    return regime, False
+
+
+def with_disguised_copies(df: pd.DataFrame, regime: str, copies: int, seed: int) -> pd.DataFrame:
+    """The clean data plus `copies` disguised versions of every spam message
+    (of every message for the "mixed_both" regime).
 
     Used where augmentation cannot happen on the fly: to fit the scikit-learn
     baselines, to build the vocabulary of the neural models, and to build the
     validation set used for model selection.
     """
+    kind, disguise_ham = parse_regime(regime)
     if kind == "none":
         return df
     rng = random.Random(seed)
-    spam = df[df["label"] == 1]
+    source = df if disguise_ham else df[df["label"] == 1]
     extra = [
-        {"text": disguise(text, kind, rng), "label": 1}
+        {"text": disguise(text, kind, rng), "label": label}
         for _ in range(copies)
-        for text in spam["text"]
+        for text, label in zip(source["text"], source["label"])
     ]
     return pd.concat([df, pd.DataFrame(extra)], ignore_index=True)
 
@@ -146,36 +160,37 @@ class TorchSpamModel:
 # ---------------------------------------------------------------------------
 
 
-def train_baseline(name: str, train_df: pd.DataFrame, augment: str = "none",
+def train_baseline(name: str, train_df: pd.DataFrame, regime: str = "none",
                    seed: int = 0) -> SklearnSpamModel:
-    data = with_disguised_copies(train_df, augment, STATIC_COPIES, seed)
+    data = with_disguised_copies(train_df, regime, STATIC_COPIES, seed)
     pipeline = build_baseline(name)
     pipeline.fit(data["text"].tolist(), data["label"].tolist())
     return SklearnSpamModel(name, pipeline)
 
 
 def train_neural(name: str, train_df: pd.DataFrame, val_df: pd.DataFrame,
-                 augment: str = "none", seed: int = 0, epochs: int | None = None,
+                 regime: str = "none", seed: int = 0, epochs: int | None = None,
                  verbose: bool = False) -> tuple[TorchSpamModel, list[dict]]:
     """Train one PyTorch model. Returns the model (best epoch) and its history."""
     torch.manual_seed(seed)
     rng = random.Random(seed)
     level, _ = NEURAL_MODELS[name]
     epochs = epochs or EPOCHS[name]
+    kind, disguise_ham = parse_regime(regime)
 
     texts = train_df["text"].tolist()
     labels = train_df["label"].tolist()
 
     # Vocabulary: built from what the model will see in training (clean text,
     # plus disguised spam if we augment).
-    vocab_texts = with_disguised_copies(train_df, augment, STATIC_COPIES, seed)["text"]
+    vocab_texts = with_disguised_copies(train_df, regime, STATIC_COPIES, seed)["text"]
     encoder = TextEncoder.fit(level, vocab_texts.tolist())
     net = build_model(name, encoder.vocab_size)
     model = TorchSpamModel(name, encoder, net)
 
-    # Model selection: clean validation data, plus disguised validation spam
-    # when training with augmentation.
-    val = with_disguised_copies(val_df, augment, 1, seed=10_000 + seed)
+    # Model selection: clean validation data, plus disguised validation
+    # messages when training with augmentation.
+    val = with_disguised_copies(val_df, regime, 1, seed=10_000 + seed)
     val_texts, val_labels = val["text"].tolist(), val["label"].to_numpy()
 
     # Spam is only ~12% of the data, so its errors get a larger weight.
@@ -191,9 +206,11 @@ def train_neural(name: str, train_df: pd.DataFrame, val_df: pd.DataFrame,
         for batch in make_batches(texts, BATCH_SIZE, rng):
             batch_texts = [texts[i] for i in batch]
             batch_labels = [labels[i] for i in batch]
-            if augment != "none":
+            if kind != "none":
                 batch_texts = [
-                    disguise(t, augment, rng) if y == 1 and rng.random() < AUGMENT_PROB else t
+                    disguise(t, kind, rng)
+                    if (y == 1 or disguise_ham) and rng.random() < AUGMENT_PROB
+                    else t
                     for t, y in zip(batch_texts, batch_labels)
                 ]
             ids, lengths = encoder(batch_texts)
@@ -219,12 +236,12 @@ def train_neural(name: str, train_df: pd.DataFrame, val_df: pd.DataFrame,
     return model, history
 
 
-def fit_model(name: str, splits: dict[str, pd.DataFrame], augment: str = "none",
+def fit_model(name: str, splits: dict[str, pd.DataFrame], regime: str = "none",
               seed: int = 0, verbose: bool = False):
     """Train any model by name."""
     if name in BASELINE_MODELS:
-        return train_baseline(name, splits["train"], augment, seed)
-    model, _ = train_neural(name, splits["train"], splits["val"], augment, seed, verbose=verbose)
+        return train_baseline(name, splits["train"], regime, seed)
+    model, _ = train_neural(name, splits["train"], splits["val"], regime, seed, verbose=verbose)
     return model
 
 
@@ -233,16 +250,16 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Train one model and print validation F1.")
     parser.add_argument("model", choices=ALL_MODELS)
-    parser.add_argument("--augment", default="none")
+    parser.add_argument("--regime", default="none", choices=REGIMES)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
 
     splits = load_splits()
     start = time.time()
-    model = fit_model(args.model, splits, args.augment, args.seed, verbose=True)
+    model = fit_model(args.model, splits, args.regime, args.seed, verbose=True)
     if isinstance(model, TorchSpamModel):
         print(f"parameters: {count_parameters(model.net):,}  vocabulary: {model.encoder.vocab_size}")
     val = splits["val"]
     f1 = f1_score(val["label"], model.predict_proba(val["text"].tolist()) >= 0.5)
-    print(f"{args.model} (augment={args.augment}): clean validation F1 {f1:.4f}, "
+    print(f"{args.model} (regime={args.regime}): clean validation F1 {f1:.4f}, "
           f"{time.time() - start:.1f}s")
