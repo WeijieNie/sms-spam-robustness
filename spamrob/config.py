@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-# Project root = two levels above this file (src/spamrob/config.py -> repo root)
-ROOT = Path(__file__).resolve().parents[2]
+# Project root = the folder that contains the spamrob package
+ROOT = Path(__file__).resolve().parents[1]
 
 DATA_DIR = ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
