@@ -57,5 +57,4 @@ by `spamrob/attacks.py` with a fixed seed.
 
 ## Tools
 
-PyTorch, scikit-learn, pandas, matplotlib, Gradio, uv. Development was done with the
-Claude Code coding agent (see `AGENT_LOG.md`).
+PyTorch, scikit-learn, pandas, matplotlib, Gradio, uv.
