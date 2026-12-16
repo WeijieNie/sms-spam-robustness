@@ -22,9 +22,9 @@ Full tables: [results/summary.md](results/summary.md).
    (Naive Bayes only 38% under the spacing attack), character-level models 89–92%.
    The reason is visible in the vocabulary: about 50% of the tokens of leetspeak or
    homoglyph spam become `<unk>` for a word model.
-3. **Part of that robustness is for the wrong reason.** Character models catch *more*
-   spam after leetspeak (97–99%) because digits look spammy to them. They also flag
-   29–40% of harmless messages written in leetspeak.
+3. **Part of that robustness is for the wrong reason.** The neural character models
+   catch *more* spam after leetspeak (97–99%) because digits look spammy to them.
+   They also flag 29–40% of harmless messages written in leetspeak.
 4. **Adversarial augmentation with disguised spam looks like a full fix, but teaches a
    shortcut.** Recall under attack rises to 93–98% for every model, but the models
    now flag 12–48% of *harmless* messages written in the same style. They learned
